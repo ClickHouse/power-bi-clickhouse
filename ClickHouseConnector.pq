@@ -127,8 +127,8 @@ shared ClickHouse.Database = Value.ReplaceType(DatabaseCoreImplementation, Datab
 // Documanting the function
 DatabaseType = type function (
     server as (type text meta [
-        Documentation.FieldCaption = "Server",
-        Documentation.FieldDescription = "Name of ClickHouse Server (name only, without prefixes",
+        Documentation.FieldCaption = "Host",
+        Documentation.FieldDescription = "ClickHouse host name, without https://, port or path",
         Documentation.SampleValues = {"play.clickhouse.com"}
     ]),
      port as (type number meta [
@@ -151,7 +151,7 @@ DatabaseType = type function (
         Documentation.LongDescription = "ClickHouse ODBC connector for Power Query",
          Documentation.Examples = {[
             Description = "Returns a navigation table with list of play.clickhouse.com tables, that can be folded",
-            Code = "ClickHouse.Database(""https://play.clickhouse.com"")"
+            Code = "ClickHouse.Database(""play.clickhouse.com"", 443)"
         ]}
     ];
 
@@ -263,7 +263,7 @@ let
             // Specify custom properties for your ODBC Driver here.
             // The fields below are appropriate for the SQL Server ODBC Driver. The
             // names might be different for your data source.
-            Server = server,
+            Server = ValidateHost(server),
 
             Port = port ,
             Database = database,  
@@ -286,12 +286,16 @@ let
         //
         // Handle credentials
         // Credentials are not persisted with the query and are set through a separate
-        // record field - CredentialConnectionString. The base Odbc.DataSource function
-        // will handle UsernamePassword authentication automatically, but it is explictly
-        // handled here as an example.
+        // record field - CredentialConnectionString.
         //
         Credential = Extension.CurrentCredential(),
         CredentialConnectionString =
+            // Microsoft Entra ID credentials (Aad) are reported as OAuth. The driver sends AccessToken
+            // as a bearer token and ignores UID. Drivers older than 1.6.0 ignore AccessToken and would
+            // fall back to the "default" user, so UID names a non-existent user to make them fail instead.
+            if Credential[AuthenticationKind]? = "OAuth" then
+                [AccessToken = Credential[access_token], UID = "AccessToken-requires-ClickHouse-ODBC-1.6.0"]
+            else
                 [UID = Credential[Username], PWD = Credential[Password]],
           
         //
@@ -421,7 +425,8 @@ let
                 SqlCapabilities = SqlCapabilities,
                 SQLColumns = SQLColumns,
                 SQLGetInfo = SQLGetInfo,
-                SQLGetTypeInfo = SQLGetTypeInfo
+                SQLGetTypeInfo = SQLGetTypeInfo,
+                OnError = OnOdbcError
             ]
         ),
         // without this filter, the user will get all databases 
@@ -455,11 +460,42 @@ ClickHouse = [
     // Set supported types of authentication
     Authentication = [
         //Windows = [],
-        UsernamePassword = []
+        UsernamePassword = [],
+        // Power Query's built-in Microsoft Entra ID sign-in. The token is issued for the customer's
+        // Entra app registration identified by api://<host> (see README) and passed to the driver as is.
+        Aad = [
+            AuthorizationUri = "https://login.microsoftonline.com/common/oauth2/authorize",
+            Resource = (dataSourcePath) => "api://" & ValidateHost(Json.Document(dataSourcePath)[server]),
+            Scope = ".default",
+            Label = Extension.LoadString("AadAuthenticationLabel")
+        ]
     ],
     SupportsEncryption = true,
     Label = Extension.LoadString("DataSourceLabel")
 ];
+
+// Returns the host in lowercase, or raises an error if it is not a bare host name
+// (for example if it contains a scheme, port or path).
+ValidateHost = (host as text) as text =>
+    let
+        normalized = Text.Lower(Text.Trim(host)),
+        parsedHost = try Uri.Parts("scheme://" & normalized)[Host] otherwise null
+    in
+        if parsedHost <> null and parsedHost = normalized then
+            normalized
+        else
+            error Error.Record("Expression.Error", Text.Format(Extension.LoadString("ErrorInvalidHost"), {host}));
+
+// The driver reports rejected credentials (wrong password, expired or invalid token) as SQLSTATE 28000.
+// Raising a credential error makes Power BI ask the user to sign in again.
+OnOdbcError = (errorRecord as record) =>
+    let
+        sqlState = try errorRecord[Detail][OdbcErrors]{0}[SQLState] otherwise null
+    in
+        if sqlState = "28000" then
+            error Extension.CredentialError(Credential.AccessDenied, errorRecord[Message])
+        else
+            error errorRecord;
 
 // Data Source UI publishing description
 ClickHouse.Publish = [
