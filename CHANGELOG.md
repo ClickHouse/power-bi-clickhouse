@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- The data source path now includes the tenant and client ID fields, so existing connections ask for their
+  credentials again. On-premises data gateway data sources may need to be re-created or re-mapped to their datasets.
+
 ### New features
 
 - Microsoft Entra ID authentication. Two new optional fields, **Microsoft Entra Tenant ID** and
