@@ -17,6 +17,11 @@
 - Rejected credentials (SQLSTATE `28000`) now prompt the user to sign in again.
 - The server field is labelled "Host".
 
+### Security
+
+- A host containing `@`, `/`, `?`, `#` or `\` is rejected. The driver writes the host into the request URL as is, so
+  such a value sent the credentials to a different host than the one shown in the credential prompt.
+
 ## 0.1.4-beta, 2024-01-14
 
 ### Bug fixes

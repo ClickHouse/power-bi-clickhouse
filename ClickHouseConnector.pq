@@ -282,7 +282,7 @@ let
             // Specify custom properties for your ODBC Driver here.
             // The fields below are appropriate for the SQL Server ODBC Driver. The
             // names might be different for your data source.
-            Server = server,
+            Server = ValidateHost(server),
 
             Port = port ,
             Database = database,  
@@ -541,6 +541,18 @@ IsDomain = (value as text) as logical =>
     and not Text.StartsWith(value, ".")
     and not Text.EndsWith(value, ".")
     and not Text.Contains(value, "..");
+
+// Returns the host without trailing slashes, or raises an error if it contains a URL delimiter.
+// The driver writes the host into the request URL as is, so a delimiter would send the credentials to another host
+// than the one shown in the credential prompt, e.g. "abc123.clickhouse.cloud@attacker.example" to attacker.example.
+ValidateHost = (host as text) as text =>
+    let
+        trimmed = Text.TrimEnd(host, "/")
+    in
+        if Text.PositionOfAny(trimmed, {"@", "/", "?", "#", "\"}) >= 0 then
+            error Error.Record("Expression.Error", Text.Format(Extension.LoadString("ErrorInvalidHost"), {host}))
+        else
+            trimmed;
 
 // The driver reports rejected credentials (wrong password, expired or invalid token) as SQLSTATE 28000.
 // Raising a credential error makes Power BI ask the user to sign in again.

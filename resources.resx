@@ -126,6 +126,9 @@
   <data name="ButtonTitle" xml:space="preserve">
     <value>ClickHouse</value>
   </data>
+  <data name="ErrorInvalidHost" xml:space="preserve">
+    <value>Invalid host '#{0}'. Enter the host name only, without https://, port or path, for example abc123.eu-west-1.aws.clickhouse.cloud.</value>
+  </data>
   <data name="DataSourceLabel" xml:space="preserve">
     <value>ClickHouse</value>
   </data>
