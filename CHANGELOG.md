@@ -15,7 +15,7 @@
   access token is passed to the ODBC driver as `AccessToken`. Requires ClickHouse ODBC driver 1.6.0 or later. See the
   README for the setup.
 - Rejected credentials (SQLSTATE `28000`) now prompt the user to sign in again.
-- The server field is labelled "Host", and a value with a scheme, port or path is rejected with an explanatory error.
+- The server field is labelled "Host".
 
 ## 0.1.4-beta, 2024-01-14
 
