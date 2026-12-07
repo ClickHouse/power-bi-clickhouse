@@ -47,17 +47,19 @@ Requirements:
 - ClickHouse JWT authentication with Microsoft Entra ID, set up as described in [the ClickHouse guide](https://clickhouse.com/docs/products/cloud/guides/security/cloud-access-management/jwt-authentication-entra-id).
 - ClickHouse ODBC driver 1.6.0 or later.
 
-Additional settings on the Entra app registration used by ClickHouse:
+The app registration stays single-tenant with the default Application ID URI `api://<client-id>`, as in the ClickHouse guide.
+One additional setting is needed for Power BI:
 
-1. Set the Application ID URI to `api://<host>`, where `<host>` is the ClickHouse host entered in Power BI, in lowercase (for example `api://abc123.eu-west-1.aws.clickhouse.cloud`).
-   The **Expose an API** page holds a single URI.
-   To keep the default `api://<client-id>` or to use the app registration for several ClickHouse hosts, add one `api://<host>` entry per host to `identifierUris` in the **Manifest**.
-1. Under **Expose an API**, authorize the Power Query client applications `a672d62c-fc7b-4e81-a576-e60dc46e951d` (Power BI Desktop) and `b52893c8-bc2e-47fc-918b-77022b299bbc` (Power BI Service) for at least one scope, for example the `access_as_application` scope from the ClickHouse guide.
-   The connector requests the `.default` scope, so the scope name does not matter.
+1. Under **Expose an API** > **Authorized client applications**, add the Power Query client applications `a672d62c-fc7b-4e81-a576-e60dc46e951d` (Power BI Desktop) and `b52893c8-bc2e-47fc-918b-77022b299bbc` (Power BI Service) for the `access_as_application` scope from the ClickHouse guide.
    See [Configuring Microsoft Entra for a custom connector](https://learn.microsoft.com/en-us/power-query/configure-microsoft-entra-for-connector).
 
-In Power BI, select **Microsoft Entra ID** when asked for credentials.
-Guest (B2B) users are not supported, because the sign-in uses the app registration of the user's home tenant.
+To connect, select **ClickHouse** in **Get Data** and enter, in addition to **Host** and **Port**:
+
+- **Microsoft Entra Tenant ID**: the Directory (tenant) ID from the ClickHouse guide (the `<tenant-id>` in the issuer `https://login.microsoftonline.com/<tenant-id>/v2.0`), or one of the tenant's verified domains.
+- **Microsoft Entra Client ID**: the Application (client) ID of the app registration from the ClickHouse guide (the audience configured in ClickHouse).
+
+Then sign in with **Microsoft Entra ID** when asked for credentials.
+Both fields are only used by Microsoft Entra ID sign-in; leave them empty to sign in with a username and password.
 
 ## Power BI Service
 

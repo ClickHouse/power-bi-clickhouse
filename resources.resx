@@ -132,4 +132,13 @@
   <data name="DataSourceLabel" xml:space="preserve">
     <value>ClickHouse</value>
   </data>
+  <data name="ErrorEntraIdFieldsRequired" xml:space="preserve">
+    <value>Microsoft Entra ID sign-in requires the Microsoft Entra Tenant ID and Client ID. Enter both in the connection settings and try again.</value>
+  </data>
+  <data name="ErrorInvalidClientId" xml:space="preserve">
+    <value>Invalid Microsoft Entra Client ID '#{0}'. Enter the Application (client) ID of the Microsoft Entra app registration used by ClickHouse, for example 00000000-0000-0000-0000-000000000000.</value>
+  </data>
+  <data name="ErrorInvalidTenant" xml:space="preserve">
+    <value>Invalid Microsoft Entra Tenant ID '#{0}'. Enter the Directory (tenant) ID of the Microsoft Entra tenant or one of its verified domains, for example contoso.onmicrosoft.com. The multi-tenant values common, organizations and consumers are not supported.</value>
+  </data>
 </root>

@@ -145,6 +145,22 @@ DatabaseType = type function (
         Documentation.FieldCaption = "Options",
         Documentation.FieldDescription = "Additional connection string options separated by semicolon",
         Documentation.SampleValues = {"Timeout=600;UseUnicode=true","UseUnicode=true"}
+    ]),
+    // Used only by Microsoft Entra ID sign-in, which reads them from the data source path (see the Aad record).
+    // Optional parameters are not part of the path by default, hence DataSource.Path = true. This adds
+    // "tenantId" and "clientId" (null if empty) to the path of every connection, so connections created with
+    // an earlier version ask for their credentials once more.
+    optional tenantId as (type text meta [
+        DataSource.Path = true,
+        Documentation.FieldCaption = "Microsoft Entra Tenant ID",
+        Documentation.FieldDescription = "Required for Microsoft Entra ID sign-in: the Directory (tenant) ID of the Microsoft Entra tenant, or one of its verified domains",
+        Documentation.SampleValues = {"contoso.onmicrosoft.com"}
+    ]),
+    optional clientId as (type text meta [
+        DataSource.Path = true,
+        Documentation.FieldCaption = "Microsoft Entra Client ID",
+        Documentation.FieldDescription = "Required for Microsoft Entra ID sign-in: the Application (client) ID of the Microsoft Entra app registration used by ClickHouse",
+        Documentation.SampleValues = {"00000000-0000-0000-0000-000000000000"}
     ]))
     as table meta [
         Documentation.Name = "ClickHouse",
@@ -152,12 +168,15 @@ DatabaseType = type function (
          Documentation.Examples = {[
             Description = "Returns a navigation table with list of play.clickhouse.com tables, that can be folded",
             Code = "ClickHouse.Database(""play.clickhouse.com"", 443)"
+        ], [
+            Description = "Returns a navigation table of a ClickHouse Cloud service, signing in with Microsoft Entra ID",
+            Code = "ClickHouse.Database(""abc123.eu-west-1.aws.clickhouse.cloud"", 8443, null, null, ""contoso.onmicrosoft.com"", ""00000000-0000-0000-0000-000000000000"")"
         ]}
     ];
 
 
 
-DatabaseCoreImplementation = (server as text, port as number, optional database as text, optional options as any) =>
+DatabaseCoreImplementation = (server as text, port as number, optional database as text, optional options as any, optional tenantId as text, optional clientId as text) =>
 let
         // Many data sources accept an optional 'options' record that allows users to change
         // default behaviors about the connection, such as connection timeout. Use this map
@@ -293,6 +312,8 @@ let
             // Microsoft Entra ID credentials (Aad) are reported as OAuth. The driver sends AccessToken
             // as a bearer token and ignores UID. Drivers older than 1.6.0 ignore AccessToken and would
             // fall back to the "default" user, so UID names a non-existent user to make them fail instead.
+            // The tenant and client ID need no check here: the sign-in validates them (see the Aad record), and
+            // the credential is stored under a data source path that contains them.
             if Credential[AuthenticationKind]? = "OAuth" then
                 [AccessToken = Credential[access_token], UID = "AccessToken-requires-ClickHouse-ODBC-1.6.0"]
             else
@@ -447,25 +468,31 @@ ClickHouse = [
     // will be a json string containing the required parameters of your data
     // source function. These should be parsed and parsed as individual parameters
     // to the specified data source function.
+    // The path holds server, port, tenantId and clientId (see DatabaseType); database and options are not part of it.
     TestConnection = (dataSourcePath) =>
         let
             json = Json.Document(dataSourcePath),
             server = json[server],
             port = json[port],
             database = try json[database] otherwise null,
-            options = try json[options] otherwise null
-
+            options = try json[options] otherwise null,
+            tenantId = try json[tenantId] otherwise null,
+            clientId = try json[clientId] otherwise null
         in
-            {"ClickHouse.Database", server, port, database, options},
+            {"ClickHouse.Database", server, port, database, options, tenantId, clientId},
     // Set supported types of authentication
     Authentication = [
         //Windows = [],
         UsernamePassword = [],
-        // Power Query's built-in Microsoft Entra ID sign-in. The token is issued for the customer's
-        // Entra app registration identified by api://<host> (see README) and passed to the driver as is.
+        // Power Query's built-in Microsoft Entra ID sign-in. The ClickHouse guide requires a single-tenant app
+        // registration, for which Entra rejects the /common endpoint (AADSTS50194), so the sign-in goes to the
+        // tenant's own endpoint. The token is requested for api://<client-id>, the default Application ID URI;
+        // with v2 tokens its aud claim is the bare client ID, as configured in ClickHouse. It is passed to the
+        // driver as is (see CredentialConnectionString).
         Aad = [
-            AuthorizationUri = "https://login.microsoftonline.com/common/oauth2/authorize",
-            Resource = (dataSourcePath) => "api://" & ValidateHost(Json.Document(dataSourcePath)[server]),
+            AuthorizationUri = (dataSourcePath) =>
+                "https://login.microsoftonline.com/" & ValidateTenant(Json.Document(dataSourcePath)[tenantId]?) & "/oauth2/authorize",
+            Resource = (dataSourcePath) => "api://" & ValidateClientId(Json.Document(dataSourcePath)[clientId]?),
             Scope = ".default",
             Label = Extension.LoadString("AadAuthenticationLabel")
         ]
@@ -473,6 +500,47 @@ ClickHouse = [
     SupportsEncryption = true,
     Label = Extension.LoadString("DataSourceLabel")
 ];
+
+// Returns the tenant in lowercase if it is a tenant ID (GUID) or a domain name, otherwise raises an error.
+// The multi-tenant endpoints common, organizations and consumers have no dot, so they are rejected too.
+ValidateTenant = (tenantId as nullable text) as text =>
+    let
+        normalized = Text.Lower(Text.Trim(tenantId ?? ""))
+    in
+        if normalized = "" then
+            error Error.Record("Expression.Error", Extension.LoadString("ErrorEntraIdFieldsRequired"))
+        else if IsGuid(normalized) or IsDomain(normalized) then
+            normalized
+        else
+            error Error.Record("Expression.Error", Text.Format(Extension.LoadString("ErrorInvalidTenant"), {tenantId}));
+
+// Returns the client ID in lowercase if it is a GUID, otherwise raises an error.
+ValidateClientId = (clientId as nullable text) as text =>
+    let
+        normalized = Text.Lower(Text.Trim(clientId ?? ""))
+    in
+        if normalized = "" then
+            error Error.Record("Expression.Error", Extension.LoadString("ErrorEntraIdFieldsRequired"))
+        else if IsGuid(normalized) then
+            normalized
+        else
+            error Error.Record("Expression.Error", Text.Format(Extension.LoadString("ErrorInvalidClientId"), {clientId}));
+
+// True for a lowercase GUID in the 8-4-4-4-12 format.
+IsGuid = (value as text) as logical =>
+    let
+        parts = Text.Split(value, "-")
+    in
+        List.Transform(parts, Text.Length) = {8, 4, 4, 4, 12}
+        and Text.Remove(Text.Combine(parts), {"0".."9", "a".."f"}) = "";
+
+// True for a lowercase domain name with at least one dot, e.g. contoso.onmicrosoft.com.
+IsDomain = (value as text) as logical =>
+    Text.Contains(value, ".")
+    and Text.Remove(value, {"a".."z", "0".."9", "-", "."}) = ""
+    and not Text.StartsWith(value, ".")
+    and not Text.EndsWith(value, ".")
+    and not Text.Contains(value, "..");
 
 // Returns the host in lowercase, or raises an error if it is not a bare host name
 // (for example if it contains a scheme, port or path).
