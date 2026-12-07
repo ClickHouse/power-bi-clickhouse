@@ -21,7 +21,7 @@ The connector is available in Microsoft recent distributions. If you can't updat
 
 
 1. Download and install the [ClickHouse ODBC driver](https://github.com/ClickHouse/clickhouse-odbc).
-1. Click on "Get Data" and search for "ClickHouseODBCConnector."
+1. Click on "Get Data" and search for "ClickHouse".
 1. Enter the required connection details, such as host name (without `https://`, port or path), port, database name, and optional connection options.
 1. Enter your username and password.
 1. Choose the desired data retrieval mode: Import or Direct Query.
@@ -48,6 +48,7 @@ Requirements:
 - ClickHouse ODBC driver 1.6.0 or later.
 
 The app registration stays single-tenant with the default Application ID URI `api://<client-id>`, as in the ClickHouse guide.
+It must issue v2 access tokens (`api.requestedAccessTokenVersion`, or `accessTokenAcceptedVersion` in the legacy manifest, set to `2`), so that their audience and issuer match the ClickHouse configuration.
 One additional setting is needed for Power BI:
 
 1. Under **Expose an API** > **Authorized client applications**, add the Power Query client applications `a672d62c-fc7b-4e81-a576-e60dc46e951d` (Power BI Desktop) and `b52893c8-bc2e-47fc-918b-77022b299bbc` (Power BI Service) for the `access_as_application` scope from the ClickHouse guide.
@@ -60,6 +61,9 @@ To connect, select **ClickHouse** in **Get Data** and enter, in addition to **Ho
 
 Then sign in with **Microsoft Entra ID** when asked for credentials.
 Both fields are only used by Microsoft Entra ID sign-in; leave them empty to sign in with a username and password.
+
+The access token is sent to the host shown in the credential prompt, so only sign in for hosts you trust.
+We recommend connecting over HTTPS (port 443 or 8443, or the `SSLMode` option), because a token sent over plain HTTP can be intercepted and reused until it expires.
 
 ## Power BI Service
 
