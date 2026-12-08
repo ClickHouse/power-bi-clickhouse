@@ -44,7 +44,7 @@ The connector passes the Entra ID access token to the ODBC driver, which sends i
 
 Requirements:
 
-- ClickHouse JWT authentication with Microsoft Entra ID, set up as described in [the ClickHouse guide](https://clickhouse.com/docs/products/cloud/guides/security/cloud-access-management/jwt-authentication-entra-id).
+- ClickHouse Cloud on the Enterprise plan, with JWT authentication with Microsoft Entra ID set up as described in [the ClickHouse guide](https://clickhouse.com/docs/products/cloud/guides/security/cloud-access-management/jwt-authentication-entra-id).
 - ClickHouse ODBC driver 1.6.0 or later.
 
 The app registration stays single-tenant with the default Application ID URI `api://<client-id>`, as in the ClickHouse guide.
