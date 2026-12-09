@@ -479,8 +479,8 @@ ClickHouse = [
         UsernamePassword = [],
         // Power Query's built-in Microsoft Entra ID sign-in. The ClickHouse guide requires a single-tenant app
         // registration, for which Entra rejects the /common endpoint (AADSTS50194), so the sign-in goes to the
-        // tenant's own endpoint. The token is requested for api://<host>, which the organization sets as the
-        // Application ID URI of the app registration, so users need not know its client ID. The host is the one
+        // tenant's own endpoint. The token is requested for api://<host>, which the organization adds as an
+        // Application ID URI to the app registration, so users need not know its client ID. The host is the one
         // shown in the credential prompt, without trailing slash (see ValidateHost). With v2 tokens the aud claim
         // is still the bare client ID, as configured in ClickHouse. The token is passed to the driver as is
         // (see CredentialConnectionString).

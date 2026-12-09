@@ -51,8 +51,16 @@ The app registration stays single-tenant, as in the ClickHouse guide.
 It must issue v2 access tokens (`api.requestedAccessTokenVersion`, or `accessTokenAcceptedVersion` in the legacy manifest, set to `2`), so that their audience and issuer match the ClickHouse configuration.
 Two additional settings are needed for Power BI:
 
-1. Under **Expose an API**, set the **Application ID URI** to `api://<host>`, where `<host>` is the ClickHouse host name users enter in Power BI, in lowercase and without `https://`, port or trailing slash, for example `api://abc123.eu-west-1.aws.clickhouse.cloud`.
-   The connector requests the token for this URI, so users don't need the app's client ID.
+1. In the app's **Manifest**, add `api://<host>` to `identifierUris`, next to the existing `api://<client-id>`, where `<host>` is the ClickHouse host name users enter in Power BI, in lowercase and without `https://`, port or trailing slash.
+   **Expose an API** shows only one Application ID URI, so additional ones can only be added in the manifest.
+   Add one entry per ClickHouse host, for example:
+   ```json
+   "identifierUris": [
+       "api://<client-id>",
+       "api://abc123.eu-west-1.aws.clickhouse.cloud"
+   ]
+   ```
+   The connector requests the token for `api://<host>`, so users don't need the app's client ID.
 1. Under **Expose an API** > **Authorized client applications**, add the Power Query client applications `a672d62c-fc7b-4e81-a576-e60dc46e951d` (Power BI Desktop) and `b52893c8-bc2e-47fc-918b-77022b299bbc` (Power BI Service) for the `access_as_application` scope from the ClickHouse guide.
    See [Configuring Microsoft Entra for a custom connector](https://learn.microsoft.com/en-us/power-query/configure-microsoft-entra-for-connector).
 

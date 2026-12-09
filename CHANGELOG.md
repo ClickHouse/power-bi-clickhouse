@@ -10,8 +10,8 @@
 ### New features
 
 - Microsoft Entra ID authentication. A new optional field, **Microsoft Entra ID Tenant**, takes the organization's
-  Microsoft Entra domain (or tenant ID). The token is requested for `api://<host>`, which the organization sets as the
-  Application ID URI of the app registration from the ClickHouse guide, so users don't need its client ID. The sign-in
+  Microsoft Entra domain (or tenant ID). The token is requested for `api://<host>`, which the organization adds as an
+  Application ID URI to the app registration from the ClickHouse guide, so users don't need its client ID. The sign-in
   uses the tenant's own endpoint, so single-tenant app registrations work, and the Entra ID access token is passed to
   the ODBC driver as `AccessToken`. Requires ClickHouse ODBC driver 1.6.0 or later. See the
   README for the setup.
