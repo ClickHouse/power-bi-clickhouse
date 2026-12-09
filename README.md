@@ -47,20 +47,21 @@ Requirements:
 - ClickHouse Cloud on the Enterprise plan, with JWT authentication with Microsoft Entra ID set up as described in [the ClickHouse guide](https://clickhouse.com/docs/products/cloud/guides/security/cloud-access-management/jwt-authentication-entra-id).
 - ClickHouse ODBC driver 1.6.0 or later.
 
-The app registration stays single-tenant with the default Application ID URI `api://<client-id>`, as in the ClickHouse guide.
+The app registration stays single-tenant, as in the ClickHouse guide.
 It must issue v2 access tokens (`api.requestedAccessTokenVersion`, or `accessTokenAcceptedVersion` in the legacy manifest, set to `2`), so that their audience and issuer match the ClickHouse configuration.
-One additional setting is needed for Power BI:
+Two additional settings are needed for Power BI:
 
+1. Under **Expose an API**, set the **Application ID URI** to `api://<host>`, where `<host>` is the ClickHouse host name users enter in Power BI, in lowercase and without `https://`, port or trailing slash, for example `api://abc123.eu-west-1.aws.clickhouse.cloud`.
+   The connector requests the token for this URI, so users don't need the app's client ID.
 1. Under **Expose an API** > **Authorized client applications**, add the Power Query client applications `a672d62c-fc7b-4e81-a576-e60dc46e951d` (Power BI Desktop) and `b52893c8-bc2e-47fc-918b-77022b299bbc` (Power BI Service) for the `access_as_application` scope from the ClickHouse guide.
    See [Configuring Microsoft Entra for a custom connector](https://learn.microsoft.com/en-us/power-query/configure-microsoft-entra-for-connector).
 
 To connect, select **ClickHouse** in **Get Data** and enter, in addition to **Host** and **Port**:
 
-- **Microsoft Entra Tenant ID**: the Directory (tenant) ID from the ClickHouse guide (the `<tenant-id>` in the issuer `https://login.microsoftonline.com/<tenant-id>/v2.0`), or one of the tenant's verified domains.
-- **Microsoft Entra Client ID**: the Application (client) ID of the app registration from the ClickHouse guide (the audience configured in ClickHouse).
+- **Microsoft Entra ID Tenant**: your organization's Microsoft Entra domain, for example `contoso.onmicrosoft.com`. Every tenant has one; admins find it under **Domain names** in the Microsoft Entra admin center. The Directory (tenant) ID also works.
 
 Then sign in with **Microsoft Entra ID** when asked for credentials.
-Both fields are only used by Microsoft Entra ID sign-in; leave them empty to sign in with a username and password.
+The field is only used by Microsoft Entra ID sign-in; leave it empty to sign in with a username and password.
 
 The access token is sent to the host shown in the credential prompt, so only sign in for hosts you trust.
 We recommend connecting over HTTPS (port 443 or 8443, or the `SSLMode` option), because a token sent over plain HTTP can be intercepted and reused until it expires.

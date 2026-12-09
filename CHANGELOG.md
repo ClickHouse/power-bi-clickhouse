@@ -4,15 +4,16 @@
 
 ### Breaking changes
 
-- The data source path now includes the tenant and client ID fields, so existing connections ask for their
+- The data source path now includes the tenant field, so existing connections ask for their
   credentials again. On-premises data gateway data sources may need to be re-created or re-mapped to their datasets.
 
 ### New features
 
-- Microsoft Entra ID authentication. Two new optional fields, **Microsoft Entra Tenant ID** and
-  **Microsoft Entra Client ID**, take the tenant and the application (client) ID of the app registration from the
-  ClickHouse guide. The sign-in uses the tenant's own endpoint, so single-tenant app registrations work, and the Entra ID
-  access token is passed to the ODBC driver as `AccessToken`. Requires ClickHouse ODBC driver 1.6.0 or later. See the
+- Microsoft Entra ID authentication. A new optional field, **Microsoft Entra ID Tenant**, takes the organization's
+  Microsoft Entra domain (or tenant ID). The token is requested for `api://<host>`, which the organization sets as the
+  Application ID URI of the app registration from the ClickHouse guide, so users don't need its client ID. The sign-in
+  uses the tenant's own endpoint, so single-tenant app registrations work, and the Entra ID access token is passed to
+  the ODBC driver as `AccessToken`. Requires ClickHouse ODBC driver 1.6.0 or later. See the
   README for the setup.
 - Rejected credentials (SQLSTATE `28000`) now prompt the user to sign in again.
 - The server field is labelled "Host".
