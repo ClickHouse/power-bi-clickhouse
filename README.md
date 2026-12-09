@@ -51,7 +51,7 @@ The app registration stays single-tenant, as in the ClickHouse guide.
 It must issue v2 access tokens (`api.requestedAccessTokenVersion`, or `accessTokenAcceptedVersion` in the legacy manifest, set to `2`), so that their audience and issuer match the ClickHouse configuration.
 Two additional settings are needed for Power BI:
 
-1. In the app's **Manifest**, add `api://<host>` to `identifierUris`, next to the existing `api://<client-id>`, where `<host>` is the ClickHouse host name users enter in Power BI, in lowercase and without `https://`, port or trailing slash.
+1. After saving the v2 token setting, add `api://<host>` to `identifierUris` in the app's **Manifest**, next to the existing `api://<client-id>`, where `<host>` is the ClickHouse host name users enter in Power BI, in lowercase and without `https://`, port or trailing slash.
    **Expose an API** shows only one Application ID URI, so additional ones can only be added in the manifest.
    Add one entry per ClickHouse host, for example:
    ```json
