@@ -40,6 +40,8 @@ jobs:
       fail-fast: false
       matrix:
         # The supported LTS releases (SECURITY.md of ClickHouse), the latest stable release, and the master branch.
+        # 26.3 clamps dates before 1900-01-01, which breaks Int32FromDate and Int64FromDate: remove their
+        # TestFilters in tests/ConnectorConfigs/ClickHouse/Settings/StandardSettings.json when 26.3 is removed here.
         clickhouse: ['26.3', '26.8', latest, head]
         odbc: [default]
         # The newest driver release, including pre-releases, with the latest stable release of ClickHouse.
