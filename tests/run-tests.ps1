@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory)] [string]$PQTest,
     [Parameter(Mandatory)] [string]$Extension,
-    # DataConnectors/testframework/tests
+    # DataConnectors/testframework/tests, into which ConnectorConfigs is copied
     [Parameter(Mandatory)] [string]$TestFramework,
     [Parameter(Mandatory)] [string]$ResultsDir
 )
