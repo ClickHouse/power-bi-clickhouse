@@ -23,7 +23,7 @@ permissions:
 env:
   SDK_TOOLS_VERSION: 2.160.2
   # The clickhouse-odbc release tag of the `default` driver jobs.
-  ODBC_DRIVER_VERSION: v1.6.0.20261116
+  ODBC_DRIVER_VERSION: v1.7.0-beta.1
   # The commit of microsoft/DataConnectors with the test suites and their expected results.
   DATA_CONNECTORS_REF: c7b9d81d0d1a62b5f5486f63087c8587e2ca0160
 
