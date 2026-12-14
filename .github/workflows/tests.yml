@@ -1,0 +1,135 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      odbc_driver:
+        description: 'clickhouse-odbc release tag to use instead of ODBC_DRIVER_VERSION, for example v1.7.0-beta.1'
+        required: false
+  schedule:
+    # Nightly, for the moving targets: ClickHouse head and the newest driver release.
+    - cron: '0 4 * * *'
+
+concurrency:
+  group: tests-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SDK_TOOLS_VERSION: 2.160.2
+  # The clickhouse-odbc release tag of the `default` driver jobs.
+  ODBC_DRIVER_VERSION: v1.6.0.20261116
+  # The commit of microsoft/DataConnectors with the test suites and their expected results.
+  DATA_CONNECTORS_REF: c7b9d81d0d1a62b5f5486f63087c8587e2ca0160
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  pqtest:
+    name: PQTest (ClickHouse ${{ matrix.clickhouse }}, ODBC ${{ matrix.odbc }})
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The supported LTS releases (SECURITY.md of ClickHouse), the latest stable release, and the master branch.
+        clickhouse: ['26.3', '26.8', latest, head]
+        odbc: [default]
+        # The newest driver release, including pre-releases, with the latest stable release of ClickHouse.
+        include:
+          - clickhouse: latest
+            odbc: newest
+
+    steps:
+      # Keep LF line ends: the test data is loaded in WSL.
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+        with:
+          path: connector
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          repository: microsoft/DataConnectors
+          ref: ${{ env.DATA_CONNECTORS_REF }}
+          path: DataConnectors
+          sparse-checkout: testframework
+          persist-credentials: false
+
+      - name: Build the connector
+        run: |
+          $build = New-Item -ItemType Directory build
+          Copy-Item connector/ClickHouseConnector.pq "$build/ClickHouseConnector.m"
+          Copy-Item connector/*.pqm, connector/resources.resx, connector/ClickHouseConnector*.png $build
+          Compress-Archive -Path "$build/*" -DestinationPath ClickHouse.zip
+          Move-Item ClickHouse.zip ClickHouse.mez
+
+      - name: Install PQTest
+        run: |
+          Invoke-WebRequest "https://www.nuget.org/api/v2/package/Microsoft.PowerQuery.SdkTools/$env:SDK_TOOLS_VERSION" -OutFile sdktools.zip
+          Expand-Archive sdktools.zip sdktools
+          (Get-Item sdktools/tools/PQTest.exe).VersionInfo.FileVersion
+
+      - name: Install the ClickHouse ODBC driver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ODBC: ${{ matrix.odbc }}
+          ODBC_DRIVER_INPUT: ${{ inputs.odbc_driver }}
+        run: |
+          $tag = if ($env:ODBC -eq 'newest') {
+            gh release list -R ClickHouse/clickhouse-odbc --limit 1 --json tagName --jq '.[0].tagName'
+          } elseif ($env:ODBC_DRIVER_INPUT) { $env:ODBC_DRIVER_INPUT } else { $env:ODBC_DRIVER_VERSION }
+          if (-not $tag) { throw 'No driver release tag' }
+          "ClickHouse ODBC driver: ``$tag``" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          gh release download $tag -R ClickHouse/clickhouse-odbc -p '*-win64.msi' -O clickhouse-odbc.msi
+          if ($LASTEXITCODE -ne 0) { throw "Cannot download the driver $tag" }
+          $install = Start-Process msiexec.exe -ArgumentList '/i', 'clickhouse-odbc.msi', '/qn', '/norestart' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "msiexec failed with exit code $($install.ExitCode)" }
+          $driver = Get-OdbcDriver -Name 'ClickHouse ODBC Driver (Unicode)' -Platform 64-bit -ErrorAction SilentlyContinue
+          if (-not $driver) { throw 'The ClickHouse ODBC Driver (Unicode) is not registered' }
+          $driver
+
+      # Windows runners cannot run Linux containers: ClickHouse runs in WSL, which forwards localhost to Windows.
+      - uses: Vampire/setup-wsl@v7
+        with:
+          distribution: Ubuntu-24.04
+          additional-packages: podman curl
+
+      - name: Start ClickHouse and load the test data
+        shell: wsl-bash {0}
+        run: |
+          set -euo pipefail
+          podman run -d --name clickhouse -p 8123:8123 -e CLICKHOUSE_SKIP_USER_SETUP=1 \
+            --ulimit nofile=262144:262144 docker.io/clickhouse/clickhouse-server:${{ matrix.clickhouse }}
+          timeout 120 bash -c 'until curl -sf http://localhost:8123/ping > /dev/null; do sleep 2; done' \
+            || { podman logs clickhouse; exit 1; }
+          echo "ClickHouse $(curl -sS 'http://localhost:8123/?query=SELECT%20version()')"
+          bash "$(wslpath -u '${{ github.workspace }}/connector/tests/load-test-data.sh')" \
+            "$(wslpath -u '${{ github.workspace }}/DataConnectors/testframework/data')"
+
+      - name: Check ClickHouse is reachable from Windows
+        run: curl.exe -sS --fail http://localhost:8123/ping
+
+      - name: Run the test suites
+        run: >
+          ./connector/tests/run-tests.ps1
+          -PQTest sdktools/tools/PQTest.exe
+          -Extension ClickHouse.mez
+          -TestFramework DataConnectors/testframework/tests
+          -ResultsDir results
+
+      - name: Upload the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pqtest-results-${{ matrix.clickhouse }}-odbc-${{ matrix.odbc }}
+          path: results
+          if-no-files-found: ignore
