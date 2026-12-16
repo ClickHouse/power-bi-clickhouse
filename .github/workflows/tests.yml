@@ -21,11 +21,8 @@ permissions:
   contents: read
 
 env:
-  SDK_TOOLS_VERSION: 2.160.2
   # The clickhouse-odbc release tag of the `default` driver jobs.
   ODBC_DRIVER_VERSION: v1.7.0-beta.1
-  # The commit of microsoft/DataConnectors with the test suites and their expected results.
-  DATA_CONNECTORS_REF: c7b9d81d0d1a62b5f5486f63087c8587e2ca0160
 
 defaults:
   run:
@@ -33,7 +30,7 @@ defaults:
 
 jobs:
   pqtest:
-    name: PQTest (ClickHouse ${{ matrix.clickhouse }}, ODBC ${{ matrix.odbc }})
+    name: PQTest (ClickHouse ${{ matrix.clickhouse }}, ODBC ${{ matrix.odbc == 'head' && 'head' || inputs.odbc_driver || 'default' }})
     runs-on: windows-2025
     timeout-minutes: 45
     strategy:
@@ -55,54 +52,9 @@ jobs:
           path: connector
           persist-credentials: false
 
-      - uses: actions/checkout@v7
+      - uses: ./connector/.github/actions/setup-pqtest
         with:
-          repository: microsoft/DataConnectors
-          ref: ${{ env.DATA_CONNECTORS_REF }}
-          path: DataConnectors
-          sparse-checkout: testframework
-          persist-credentials: false
-
-      - name: Build the connector
-        run: |
-          $build = New-Item -ItemType Directory build
-          Copy-Item connector/ClickHouseConnector.pq "$build/ClickHouseConnector.m"
-          Copy-Item connector/*.pqm, connector/resources.resx, connector/ClickHouseConnector*.png $build
-          Compress-Archive -Path "$build/*" -DestinationPath ClickHouse.zip
-          Move-Item ClickHouse.zip ClickHouse.mez
-
-      - name: Install PQTest
-        run: |
-          Invoke-WebRequest "https://www.nuget.org/api/v2/package/Microsoft.PowerQuery.SdkTools/$env:SDK_TOOLS_VERSION" -OutFile sdktools.zip
-          Expand-Archive sdktools.zip sdktools
-          (Get-Item sdktools/tools/PQTest.exe).VersionInfo.FileVersion
-
-      - name: Install the ClickHouse ODBC driver
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ODBC: ${{ matrix.odbc }}
-          ODBC_DRIVER_INPUT: ${{ inputs.odbc_driver }}
-        run: |
-          if ($env:ODBC -eq 'head') {
-            # The newest successful master build; pull request runs are excluded, since a fork can name its branch master.
-            $run = gh run list -R ClickHouse/clickhouse-odbc -w Windows.yml -b master -s success -L 20 `
-              --json databaseId,headSha,event,url --jq '[.[] | select(.event == "push" or .event == "schedule")][0]' | ConvertFrom-Json
-            if (-not $run) { throw 'No successful master build of the driver' }
-            "ClickHouse ODBC driver: master ``$($run.headSha)`` ($($run.url))" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
-            gh run download $run.databaseId -R ClickHouse/clickhouse-odbc -n clickhouse-odbc-windows-x64-Release -D odbc-driver
-            if ($LASTEXITCODE -ne 0) { throw "Cannot download the driver build $($run.url)" }
-            Move-Item odbc-driver/*-win64.msi clickhouse-odbc.msi
-          } else {
-            $tag = if ($env:ODBC_DRIVER_INPUT) { $env:ODBC_DRIVER_INPUT } else { $env:ODBC_DRIVER_VERSION }
-            "ClickHouse ODBC driver: ``$tag``" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
-            gh release download $tag -R ClickHouse/clickhouse-odbc -p '*-win64.msi' -O clickhouse-odbc.msi
-            if ($LASTEXITCODE -ne 0) { throw "Cannot download the driver $tag" }
-          }
-          $install = Start-Process msiexec.exe -ArgumentList '/i', 'clickhouse-odbc.msi', '/qn', '/norestart' -Wait -PassThru
-          if ($install.ExitCode -ne 0) { throw "msiexec failed with exit code $($install.ExitCode)" }
-          $driver = Get-OdbcDriver -Name 'ClickHouse ODBC Driver (Unicode)' -Platform 64-bit -ErrorAction SilentlyContinue
-          if (-not $driver) { throw 'The ClickHouse ODBC Driver (Unicode) is not registered' }
-          $driver
+          odbc-driver: ${{ matrix.odbc == 'head' && 'head' || inputs.odbc_driver || env.ODBC_DRIVER_VERSION }}
 
       # Windows runners cannot run Linux containers: ClickHouse runs in WSL, which forwards localhost to Windows.
       - uses: Vampire/setup-wsl@v7
@@ -140,3 +92,67 @@ jobs:
           name: pqtest-results-${{ matrix.clickhouse }}-odbc-${{ matrix.odbc }}
           path: results
           if-no-files-found: ignore
+
+  pqtest-cloud:
+    name: PQTest (ClickHouse Cloud, ODBC ${{ inputs.odbc_driver || 'default' }})
+    # Pull requests from forks get no secrets.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: connector
+          persist-credentials: false
+
+      - uses: ./connector/.github/actions/setup-pqtest
+        with:
+          odbc-driver: ${{ inputs.odbc_driver || env.ODBC_DRIVER_VERSION }}
+
+      # The Cloud service is shared: each run uses its own database. The cleanup of ClickHouse/connectors
+      # (.github/scripts/cloud_instance_cleanup.py) drops it after a few hours if this job does not, but only
+      # while its name contains the creation time in epoch milliseconds.
+      - name: Name the test database
+        run: '"CLICKHOUSE_DATABASE=pqtest_$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())" >> $env:GITHUB_ENV'
+
+      # The secrets are only given to the steps that connect to Cloud.
+      - name: Wake up ClickHouse Cloud
+        shell: bash
+        env: &cloud
+          CLICKHOUSE_HOST: ${{ secrets.CONNECTORS_TEAM_TESTS_CLOUD_HOST }}
+          CLICKHOUSE_PASSWORD: ${{ secrets.CONNECTORS_TEAM_TESTS_CLOUD_PASSWORD }}
+          # Git Bash would rewrite curl arguments that look like paths, such as a password containing ':/'.
+          MSYS_NO_PATHCONV: 1
+        run: >
+          curl -sS --fail-with-body --retry 5 --retry-all-errors --retry-delay 5 -u "default:$CLICKHOUSE_PASSWORD"
+          --url-query 'query=SELECT version()' "https://$CLICKHOUSE_HOST:8443/"
+
+      - name: Load the test data
+        shell: bash
+        env: *cloud
+        run: >
+          bash connector/tests/load-test-data.sh DataConnectors/testframework/data "https://$CLICKHOUSE_HOST:8443" "$CLICKHOUSE_DATABASE"
+
+      # No results artifact: GitHub masks secrets in logs only, and the results can contain the host.
+      - name: Run the test suites
+        env: *cloud
+        run: >
+          ./connector/tests/run-tests.ps1
+          -PQTest sdktools/tools/PQTest.exe
+          -Extension ClickHouse.mez
+          -TestFramework DataConnectors/testframework/tests
+          -ResultsDir results
+          -Server $env:CLICKHOUSE_HOST
+          -Port 8443
+          -Database $env:CLICKHOUSE_DATABASE
+          -Password $env:CLICKHOUSE_PASSWORD
+
+      - name: Drop the test database
+        if: always() && env.CLICKHOUSE_DATABASE != ''
+        shell: bash
+        env: *cloud
+        run: >
+          curl -sS --fail-with-body -u "default:$CLICKHOUSE_PASSWORD"
+          --url-query "query=DROP DATABASE IF EXISTS $CLICKHOUSE_DATABASE" --data-binary ''
+          "https://$CLICKHOUSE_HOST:8443/"

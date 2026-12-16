@@ -1,0 +1,61 @@
+name: Set up PQTest
+description: Checks out the test framework, builds ClickHouse.mez, and installs PQTest and the ClickHouse ODBC driver.
+inputs:
+  odbc-driver:
+    description: A clickhouse-odbc release tag, or `head` for the newest successful build of clickhouse-odbc master.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        repository: microsoft/DataConnectors
+        # The test suites and their expected results.
+        ref: c7b9d81d0d1a62b5f5486f63087c8587e2ca0160
+        path: DataConnectors
+        sparse-checkout: testframework
+        persist-credentials: false
+
+    - name: Build the connector
+      shell: pwsh
+      run: |
+        $source = Resolve-Path "$env:GITHUB_ACTION_PATH/../../.."
+        $build = New-Item -ItemType Directory build
+        Copy-Item "$source/ClickHouseConnector.pq" "$build/ClickHouseConnector.m"
+        Copy-Item "$source/*.pqm", "$source/resources.resx", "$source/ClickHouseConnector*.png" $build
+        Compress-Archive -Path "$build/*" -DestinationPath ClickHouse.zip
+        Move-Item ClickHouse.zip ClickHouse.mez
+
+    - name: Install PQTest
+      shell: pwsh
+      run: |
+        Invoke-WebRequest https://www.nuget.org/api/v2/package/Microsoft.PowerQuery.SdkTools/2.160.2 -OutFile sdktools.zip
+        Expand-Archive sdktools.zip sdktools
+        (Get-Item sdktools/tools/PQTest.exe).VersionInfo.FileVersion
+
+    - name: Install the ClickHouse ODBC driver
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ODBC_DRIVER: ${{ inputs.odbc-driver }}
+      run: |
+        if ($env:ODBC_DRIVER -eq 'head') {
+          # The newest successful master build; pull request runs are excluded, since a fork can name its branch master.
+          $run = gh run list -R ClickHouse/clickhouse-odbc -w Windows.yml -b master -s success -L 20 `
+            --json databaseId,headSha,event,url --jq '[.[] | select(.event == "push" or .event == "schedule")][0]' | ConvertFrom-Json
+          if (-not $run) { throw 'No successful master build of the driver' }
+          "ClickHouse ODBC driver: master ``$($run.headSha)`` ($($run.url))" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          gh run download $run.databaseId -R ClickHouse/clickhouse-odbc -n clickhouse-odbc-windows-x64-Release -D odbc-driver
+          if ($LASTEXITCODE -ne 0) { throw "Cannot download the driver build $($run.url)" }
+          Move-Item odbc-driver/*-win64.msi clickhouse-odbc.msi
+        } else {
+          "ClickHouse ODBC driver: ``$env:ODBC_DRIVER``" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          gh release download $env:ODBC_DRIVER -R ClickHouse/clickhouse-odbc -p '*-win64.msi' -O clickhouse-odbc.msi
+          if ($LASTEXITCODE -ne 0) { throw "Cannot download the driver $env:ODBC_DRIVER" }
+        }
+        $install = Start-Process msiexec.exe -ArgumentList '/i', 'clickhouse-odbc.msi', '/qn', '/norestart' -Wait -PassThru
+        if ($install.ExitCode -ne 0) { throw "msiexec failed with exit code $($install.ExitCode)" }
+        $driver = Get-OdbcDriver -Name 'ClickHouse ODBC Driver (Unicode)' -Platform 64-bit -ErrorAction SilentlyContinue
+        if (-not $driver) { throw 'The ClickHouse ODBC Driver (Unicode) is not registered' }
+        $driver

@@ -1,7 +1,11 @@
 // The tables of the test framework, loaded by tests/load-test-data.sh.
+// tests/run-tests.ps1 replaces Server, Port and Database.
 let
-    Database = ClickHouse.Database("localhost", 8123, "pqtest"){[Name = "pqtest"]}[Data],
-    Table = (name) => Database{[Name = name]}[Data]
+    Server = "localhost",
+    Port = 8123,
+    Database = "pqtest",
+    Tables = ClickHouse.Database(Server, Port, Database){[Name = Database]}[Data],
+    Table = (name) => Tables{[Name = name]}[Data]
 in
     [
         taxi_table = Table("NycTaxiData"),
