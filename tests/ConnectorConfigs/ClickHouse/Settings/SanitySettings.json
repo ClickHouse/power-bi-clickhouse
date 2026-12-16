@@ -1,0 +1,5 @@
+{
+    "FailOnMissingOutputFile": true,
+    "QueryFilePath": "TestSuites/Sanity",
+    "ParameterQueryFilePath": "ConnectorConfigs/ClickHouse/ParameterQueries/ClickHouse.parameterquery.pq"
+}

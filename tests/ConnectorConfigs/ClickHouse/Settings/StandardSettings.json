@@ -1,0 +1,25 @@
+{
+    "FailOnMissingOutputFile": true,
+    "QueryFilePath": "TestSuites/Standard",
+    "ParameterQueryFilePath": "ConnectorConfigs/ClickHouse/ParameterQueries/ClickHouse.parameterquery.pq",
+    "TestFilters": [
+        "!Datatypes/DecimalFrom.query.pq",
+        "!Datatypes/IfBoolean.query.pq",
+        "!Datatypes/Int32FromDate.query.pq",
+        "!Datatypes/Int32FromDateTime.query.pq",
+        "!Datatypes/Int64FromDate.query.pq",
+        "!Datatypes/Int64FromDateTime.query.pq",
+        "!Datatypes/NullableEquals.query.pq",
+        "!DateTime/DateTimeAddDuration.query.pq",
+        "!DateTime/DateTimeArithmetic.query.pq",
+        "!DateTime/TimeFunctions_over_Datetime_Second.query.pq",
+        "!Math/NumberFunctions.query.pq",
+        "!Math/NumberFunctions_Exp.query.pq",
+        "!Math/ValueFunctions_AddDecimalPrecision.query.pq",
+        "!Math/ValueFunctions_DivideDecimalPrecision.query.pq",
+        "!Math/ValueFunctions_MultiplyDecimalPrecision.query.pq",
+        "!Math/ValueFunctions_SubtractDecimalPrecision.query.pq",
+        "!Text/AddColumnWithTextStartsWith.query.pq",
+        "!Text/TextMiddleWithNegativeLength.query.pq"
+    ]
+}

@@ -1,0 +1,158 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      odbc_driver:
+        description: 'clickhouse-odbc release tag to use instead of ODBC_DRIVER_VERSION, for example v1.7.0-beta.1'
+        required: false
+  schedule:
+    # Nightly, for the moving targets: the head versions of ClickHouse and the driver.
+    - cron: '0 4 * * *'
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The clickhouse-odbc release tag of the `default` driver jobs.
+  ODBC_DRIVER_VERSION: v1.7.0-beta.1
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  pqtest:
+    name: PQTest (ClickHouse ${{ matrix.clickhouse }}, ODBC ${{ matrix.odbc == 'head' && 'head' || inputs.odbc_driver || 'default' }})
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The supported LTS releases (SECURITY.md of ClickHouse), the latest stable release, and the master branch.
+        # 26.3 clamps dates before 1900-01-01, which breaks Int32FromDate and Int64FromDate: remove their
+        # TestFilters in tests/ConnectorConfigs/ClickHouse/Settings/StandardSettings.json when 26.3 is removed here.
+        clickhouse: ['26.3', '26.8', latest, head]
+        odbc: [default]
+        # The driver built from clickhouse-odbc master, with the latest stable release of ClickHouse.
+        include:
+          - clickhouse: latest
+            odbc: head
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: connector
+          persist-credentials: false
+
+      - uses: ./connector/.github/actions/setup-pqtest
+        with:
+          odbc-driver: ${{ matrix.odbc == 'head' && 'head' || inputs.odbc_driver || env.ODBC_DRIVER_VERSION }}
+
+      # Windows runners cannot run Linux containers: ClickHouse runs in WSL, which forwards localhost to Windows.
+      - uses: Vampire/setup-wsl@v7
+        with:
+          distribution: Ubuntu-24.04
+          additional-packages: podman curl
+
+      - name: Start ClickHouse and load the test data
+        shell: wsl-bash {0}
+        run: |
+          set -euo pipefail
+          podman run -d --name clickhouse -p 8123:8123 -e CLICKHOUSE_SKIP_USER_SETUP=1 \
+            --ulimit nofile=262144:262144 docker.io/clickhouse/clickhouse-server:${{ matrix.clickhouse }}
+          timeout 120 bash -c 'until curl -sf http://localhost:8123/ping > /dev/null; do sleep 2; done' \
+            || { podman logs clickhouse; exit 1; }
+          echo "ClickHouse $(curl -sS 'http://localhost:8123/?query=SELECT%20version()')"
+          bash "$(wslpath -u '${{ github.workspace }}/connector/tests/load-test-data.sh')" \
+            "$(wslpath -u '${{ github.workspace }}/DataConnectors/testframework/data')"
+
+      - name: Check ClickHouse is reachable from Windows
+        run: curl.exe -sS --fail http://localhost:8123/ping
+
+      - name: Run the test suites
+        run: >
+          ./connector/tests/run-tests.ps1
+          -PQTest sdktools/tools/PQTest.exe
+          -Extension ClickHouse.mez
+          -TestFramework DataConnectors/testframework/tests
+          -ResultsDir results
+
+      - name: Upload the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pqtest-results-${{ matrix.clickhouse }}-odbc-${{ matrix.odbc }}
+          path: results
+          if-no-files-found: ignore
+
+  pqtest-cloud:
+    name: PQTest (ClickHouse Cloud, ODBC ${{ inputs.odbc_driver || 'default' }})
+    # Pull requests from forks get no secrets.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: connector
+          persist-credentials: false
+
+      - uses: ./connector/.github/actions/setup-pqtest
+        with:
+          odbc-driver: ${{ inputs.odbc_driver || env.ODBC_DRIVER_VERSION }}
+
+      # The Cloud service is shared: each run uses its own database. The cleanup of ClickHouse/connectors
+      # (.github/scripts/cloud_instance_cleanup.py) drops it after a few hours if this job does not, but only
+      # while its name contains the creation time in epoch milliseconds.
+      - name: Name the test database
+        run: '"CLICKHOUSE_DATABASE=pqtest_$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())" >> $env:GITHUB_ENV'
+
+      # The secrets are only given to the steps that connect to Cloud.
+      - name: Wake up ClickHouse Cloud
+        shell: bash
+        env: &cloud
+          CLICKHOUSE_HOST: ${{ secrets.CONNECTORS_TEAM_TESTS_CLOUD_HOST }}
+          CLICKHOUSE_PASSWORD: ${{ secrets.CONNECTORS_TEAM_TESTS_CLOUD_PASSWORD }}
+          # Git Bash would rewrite curl arguments that look like paths, such as a password containing ':/'.
+          MSYS_NO_PATHCONV: 1
+        run: >
+          curl -sS --fail-with-body --retry 5 --retry-all-errors --retry-delay 5 -u "default:$CLICKHOUSE_PASSWORD"
+          --url-query 'query=SELECT version()' "https://$CLICKHOUSE_HOST:8443/"
+
+      - name: Load the test data
+        shell: bash
+        env: *cloud
+        run: >
+          bash connector/tests/load-test-data.sh DataConnectors/testframework/data "https://$CLICKHOUSE_HOST:8443" "$CLICKHOUSE_DATABASE"
+
+      # No results artifact: GitHub masks secrets in logs only, and the results can contain the host.
+      - name: Run the test suites
+        env: *cloud
+        run: >
+          ./connector/tests/run-tests.ps1
+          -PQTest sdktools/tools/PQTest.exe
+          -Extension ClickHouse.mez
+          -TestFramework DataConnectors/testframework/tests
+          -ResultsDir results
+          -Server $env:CLICKHOUSE_HOST
+          -Port 8443
+          -Database $env:CLICKHOUSE_DATABASE
+          -Password $env:CLICKHOUSE_PASSWORD
+
+      - name: Drop the test database
+        if: always() && env.CLICKHOUSE_DATABASE != ''
+        shell: bash
+        env: *cloud
+        run: >
+          curl -sS --fail-with-body -u "default:$CLICKHOUSE_PASSWORD"
+          --url-query "query=DROP DATABASE IF EXISTS $CLICKHOUSE_DATABASE" --data-binary ''
+          "https://$CLICKHOUSE_HOST:8443/"
