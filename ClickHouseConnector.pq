@@ -127,8 +127,8 @@ shared ClickHouse.Database = Value.ReplaceType(DatabaseCoreImplementation, Datab
 // Documanting the function
 DatabaseType = type function (
     server as (type text meta [
-        Documentation.FieldCaption = "Server",
-        Documentation.FieldDescription = "Name of ClickHouse Server (name only, without prefixes",
+        Documentation.FieldCaption = "Host",
+        Documentation.FieldDescription = "ClickHouse host name, without https://, port, path or trailing slash",
         Documentation.SampleValues = {"play.clickhouse.com"}
     ]),
      port as (type number meta [
@@ -151,7 +151,7 @@ DatabaseType = type function (
         Documentation.LongDescription = "ClickHouse ODBC connector for Power Query",
          Documentation.Examples = {[
             Description = "Returns a navigation table with list of play.clickhouse.com tables, that can be folded",
-            Code = "ClickHouse.Database(""https://play.clickhouse.com"")"
+            Code = "ClickHouse.Database(""play.clickhouse.com"", 443)"
         ]}
     ];
 
@@ -263,7 +263,7 @@ let
             // Specify custom properties for your ODBC Driver here.
             // The fields below are appropriate for the SQL Server ODBC Driver. The
             // names might be different for your data source.
-            Server = server,
+            Server = ValidateHost(server),
 
             Port = port ,
             Database = database,  
@@ -460,6 +460,17 @@ ClickHouse = [
     SupportsEncryption = true,
     Label = Extension.LoadString("DataSourceLabel")
 ];
+
+// Returns the trimmed host, or an error if it is empty or contains a URL delimiter. The driver puts the host into the
+// URL as is, so "abc123.clickhouse.cloud@attacker.example" would send the credentials to attacker.example.
+ValidateHost = (host as text) as text =>
+    let
+        trimmed = Text.TrimEnd(Text.Trim(host), "/")
+    in
+        if trimmed = "" or Text.PositionOfAny(trimmed, {"@", "/", "?", "#", "\"}) >= 0 then
+            error Error.Record("Expression.Error", Text.Format(Extension.LoadString("ErrorInvalidHost"), {host}))
+        else
+            trimmed;
 
 // Data Source UI publishing description
 ClickHouse.Publish = [

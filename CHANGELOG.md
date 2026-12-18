@@ -1,5 +1,12 @@
 # ClickHouse PowerBI Connector changelog
 
+## Unreleased
+
+### Bug fixes
+
+- Validate the host: surrounding spaces and trailing slashes are removed, and a host with `@`, `/`, `?`, `#` or `\`
+  is rejected with a clear error. Such hosts failed in the driver, or with `@` sent the credentials to the host after it.
+
 ## 0.1.4-beta, 2024-01-14
 
 ### Bug fixes
