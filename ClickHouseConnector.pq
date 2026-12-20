@@ -566,12 +566,13 @@ CloudOAuthFinishLogin = (clientApplication, dataSourcePath, context, callbackUri
                     code = parts[code],
                     redirect_uri = CloudOAuthRedirectUri,
                     code_verifier = context
-                ]
+                ],
+                false
             );
 
 CloudOAuthRefresh = (dataSourcePath, refreshToken) =>
     let
-        response = CloudOAuthTokenRequest(dataSourcePath, [grant_type = "refresh_token", refresh_token = refreshToken])
+        response = CloudOAuthTokenRequest(dataSourcePath, [grant_type = "refresh_token", refresh_token = refreshToken], true)
     in
         // Without refresh token rotation, the response has no refresh token: keep the current one.
         if response[refresh_token]? = null then
@@ -579,11 +580,14 @@ CloudOAuthRefresh = (dataSourcePath, refreshToken) =>
         else
             response;
 
-// Posts a request to the token endpoint and returns the token response.
-CloudOAuthTokenRequest = (dataSourcePath as text, body as record) as record =>
+// Posts a request to the token endpoint and returns the token response. A rejected refresh token raises a credential
+// error, so that Power BI asks the user to sign in again (Power BI Desktop crashes on one in FinishLogin).
+CloudOAuthTokenRequest = (dataSourcePath as text, body as record, isRefresh as logical) as record =>
     let
         environment = CloudOAuthEnvironment(dataSourcePath),
-        response = Web.Contents(
+        // Read once: each read of the lazy response can send the request again, and a code or refresh token
+        // can be used only once. So no Value.Metadata either.
+        response = Binary.Buffer(Web.Contents(
             environment[TokenUrl],
             [
                 Content = Text.ToBinary(Uri.BuildQueryString(body & [client_id = environment[ClientId]])),
@@ -593,23 +597,21 @@ CloudOAuthTokenRequest = (dataSourcePath as text, body as record) as record =>
                 ],
                 ManualStatusHandling = {400, 401, 403}
             ]
-        ),
+        )),
         parsed = try Json.Document(response) otherwise null,
         json = if parsed is record then parsed else [],
-        status = Value.Metadata(response)[Response.Status],
         // Only a known error code goes into the message, never other response text: an endpoint could copy the
         // credentials of the request into it, and the message ends up in the Power BI service, logs and traces.
         errorCode = if List.Contains(CloudOAuthErrorCodes, json[error]?) then json[error] else null
     in
-        if status = 200 and json[access_token]? <> null then
+        if json[access_token]? <> null then
             json
-        else if errorCode = "invalid_grant" then
+        else if isRefresh and errorCode = "invalid_grant" then
             error Extension.CredentialError(Credential.AccessDenied, Extension.LoadString("ErrorCloudOAuthExpired"))
+        else if errorCode <> null then
+            error Error.Record("Expression.Error", Text.Format(Extension.LoadString("ErrorCloudOAuthToken"), {errorCode}))
         else
-            error Error.Record(
-                "Expression.Error",
-                Text.Format(Extension.LoadString("ErrorCloudOAuthToken"), {Text.From(status), errorCode ?? "-"})
-            );
+            error Error.Record("Expression.Error", Extension.LoadString("ErrorCloudOAuthFailed"));
 
 // The error codes of a token endpoint (RFC 6749, section 5.2).
 CloudOAuthErrorCodes = {

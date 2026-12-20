@@ -142,7 +142,10 @@
     <value>The ClickHouse Cloud sign-in returned an unexpected state. Sign in again.</value>
   </data>
   <data name="ErrorCloudOAuthToken" xml:space="preserve">
-    <value>The ClickHouse Cloud sign-in failed (HTTP status #{0}, error #{1}).</value>
+    <value>The ClickHouse Cloud sign-in failed (error #{0}).</value>
+  </data>
+  <data name="ErrorCloudOAuthFailed" xml:space="preserve">
+    <value>The ClickHouse Cloud sign-in failed.</value>
   </data>
   <data name="ErrorCloudOAuthExpired" xml:space="preserve">
     <value>Your ClickHouse Cloud sign-in has expired. Sign in again.</value>
