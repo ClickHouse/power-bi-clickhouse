@@ -45,6 +45,8 @@ For a ClickHouse Cloud service, you can sign in with your ClickHouse Cloud accou
 
 1. Install ClickHouse ODBC driver 1.8.0 or later. <!-- TODO: placeholder until ClickHouse/clickhouse-odbc#756 is released -->
    Older drivers do not support this sign-in.
+1. Make sure that OAuth apps are enabled for your ClickHouse Cloud organization.
+   If they are not, contact ClickHouse support to enable them.
 1. Enter the host name of your service, for example `abc123.eu-west-1.aws.clickhouse.cloud`, and port 8443.
 1. Choose **ClickHouse Cloud** as the authentication method and sign in.
 

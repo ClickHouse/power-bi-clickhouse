@@ -650,6 +650,10 @@ OnOdbcError = (errorRecord as record, authenticationKind as nullable text) =>
                 Credential.AccessDenied,
                 Text.Format(Extension.LoadString("ErrorDriverWithoutOAuth"), {OAuthMinimumDriverVersion})
             )
+        // The driver message has only the status: OAuth apps are off for the organization, or the user has no access.
+        else if sqlState = "28000" and Text.Contains(errorRecord[Message] ?? "", "token exchange endpoint")
+            and Text.Contains(errorRecord[Message] ?? "", "HTTP status code 403") then
+            error Extension.CredentialError(Credential.AccessDenied, Extension.LoadString("ErrorCloudOAuthForbidden"))
         else if sqlState = "28000" then
             error Extension.CredentialError(Credential.AccessDenied, errorRecord[Message])
         else

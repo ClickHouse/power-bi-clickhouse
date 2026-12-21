@@ -138,6 +138,9 @@
   <data name="ErrorDriverWithoutOAuth" xml:space="preserve">
     <value>Sign-in with a ClickHouse Cloud account needs ClickHouse ODBC driver #{0} or later. Update the ClickHouse ODBC driver and try again.</value>
   </data>
+  <data name="ErrorCloudOAuthForbidden" xml:space="preserve">
+    <value>ClickHouse Cloud denied access to this service (HTTP status 403). Either OAuth apps are not enabled for your ClickHouse Cloud organization, or you have no access to the service.</value>
+  </data>
   <data name="ErrorCloudOAuthState" xml:space="preserve">
     <value>The ClickHouse Cloud sign-in returned an unexpected state. Sign in again.</value>
   </data>
