@@ -4,6 +4,10 @@ inputs:
   odbc-driver:
     description: A clickhouse-odbc release tag, or `head` for the newest successful build of clickhouse-odbc master.
     required: true
+  oauth-test-export:
+    description: Whether to export the OAuth sign-in functions as ClickHouse.TestOAuth, for tests/run-tests.ps1 -OAuth.
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -19,11 +23,16 @@ runs:
 
     - name: Build the connector
       shell: pwsh
+      env:
+        OAUTH_TEST_EXPORT: ${{ inputs.oauth-test-export }}
       run: |
         $source = Resolve-Path "$env:GITHUB_ACTION_PATH/../../.."
         $build = New-Item -ItemType Directory build
         Copy-Item "$source/ClickHouseConnector.pq" "$build/ClickHouseConnector.m"
         Copy-Item "$source/*.pqm", "$source/resources.resx", "$source/ClickHouseConnector*.png" $build
+        if ($env:OAUTH_TEST_EXPORT -eq 'true') {
+          Add-Content "$build/ClickHouseConnector.m" "`nshared ClickHouse.TestOAuth = [StartLogin = CloudOAuthStartLogin, FinishLogin = CloudOAuthFinishLogin, Environment = CloudOAuthEnvironment];"
+        }
         Compress-Archive -Path "$build/*" -DestinationPath ClickHouse.zip
         Move-Item ClickHouse.zip ClickHouse.mez
 

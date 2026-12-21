@@ -22,6 +22,7 @@ permissions:
 
 env:
   # The clickhouse-odbc release tag of the `default` driver jobs.
+  # TODO: the first release with OAuthAccessToken (ClickHouse/clickhouse-odbc#756), which the Cloud oauth job needs.
   ODBC_DRIVER_VERSION: v1.7.0-beta.1
 
 defaults:
@@ -94,11 +95,16 @@ jobs:
           if-no-files-found: ignore
 
   pqtest-cloud:
-    name: PQTest (ClickHouse Cloud, ODBC ${{ inputs.odbc_driver || 'default' }})
+    name: PQTest (ClickHouse Cloud, ${{ matrix.auth }}, ODBC ${{ inputs.odbc_driver || 'default' }})
     # Pull requests from forks get no secrets.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: windows-2025
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # password: the user `default`. oauth: the ClickHouse Cloud sign-in of a test user.
+        auth: [password, oauth]
 
     steps:
       - uses: actions/checkout@v7
@@ -109,6 +115,12 @@ jobs:
       - uses: ./connector/.github/actions/setup-pqtest
         with:
           odbc-driver: ${{ inputs.odbc_driver || env.ODBC_DRIVER_VERSION }}
+          oauth-test-export: ${{ matrix.auth == 'oauth' }}
+
+      - name: Install Playwright
+        if: matrix.auth == 'oauth'
+        # Uses the Chrome of the runner image, so no browser download.
+        run: npm install --prefix connector/tests --no-save --no-package-lock --ignore-scripts playwright-core@1.66.1
 
       # The Cloud service is shared: each run uses its own database. The cleanup of ClickHouse/connectors
       # (.github/scripts/cloud_instance_cleanup.py) drops it after a few hours if this job does not, but only
@@ -136,7 +148,11 @@ jobs:
 
       # No results artifact: GitHub masks secrets in logs only, and the results can contain the host.
       - name: Run the test suites
-        env: *cloud
+        env:
+          CLICKHOUSE_HOST: ${{ secrets.CONNECTORS_TEAM_TESTS_CLOUD_HOST }}
+          CLICKHOUSE_PASSWORD: ${{ secrets.CONNECTORS_TEAM_TESTS_CLOUD_PASSWORD }}
+          CLICKHOUSE_OAUTH_USER: ${{ matrix.auth == 'oauth' && secrets.CONNECTORS_TEAM_TESTS_CLOUD_OAUTH_USER || '' }}
+          CLICKHOUSE_OAUTH_PASSWORD: ${{ matrix.auth == 'oauth' && secrets.CONNECTORS_TEAM_TESTS_CLOUD_OAUTH_PASSWORD || '' }}
         run: >
           ./connector/tests/run-tests.ps1
           -PQTest sdktools/tools/PQTest.exe
@@ -147,6 +163,7 @@ jobs:
           -Port 8443
           -Database $env:CLICKHOUSE_DATABASE
           -Password $env:CLICKHOUSE_PASSWORD
+          -OAuth:$${{ matrix.auth == 'oauth' }}
 
       - name: Drop the test database
         if: always() && env.CLICKHOUSE_DATABASE != ''
