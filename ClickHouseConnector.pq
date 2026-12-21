@@ -594,7 +594,9 @@ CloudOAuthTokenRequest = (dataSourcePath as text, body as record, isRefresh as l
                     #"Content-Type" = "application/x-www-form-urlencoded",
                     Accept = "application/json"
                 ],
-                ManualStatusHandling = {400, 401, 403}
+                // By default, 401 and 403 raise a credential error, and 408, 429, 503, 504 and 509 are retried,
+                // which would send the code or refresh token again.
+                ManualStatusHandling = {400, 401, 403, 408, 429, 503, 504, 509}
             ]
         )),
         parsed = try Json.Document(response) otherwise null,
