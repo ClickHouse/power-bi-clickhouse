@@ -481,7 +481,6 @@ CloudOAuthConnection = "ch-oauth";
 CloudOAuthScope = "offline_access access:services";
 
 // Identity provider of each ClickHouse Cloud environment, by host suffix (the same suffixes as the driver).
-// ClientId null: no OAuth client registered yet.
 CloudOAuthEnvironments = {
     [
         HostSuffix = ".clickhouse-dev.com",
@@ -495,14 +494,14 @@ CloudOAuthEnvironments = {
         AuthorizeUrl = "https://oauth.clickhouse-staging.com/authorize",
         TokenUrl = "https://oauth.clickhouse-staging.com/oauth/token",
         Issuer = "https://oauth.clickhouse-staging.com/",
-        ClientId = null
+        ClientId = "tpc_28vSbdSRUA2rimymAja4g7"
     ],
     [
         HostSuffix = ".clickhouse.cloud",
         AuthorizeUrl = "https://oauth.clickhouse.cloud/authorize",
         TokenUrl = "https://oauth.clickhouse.cloud/oauth/token",
         Issuer = "https://oauth.clickhouse.cloud/",
-        ClientId = null
+        ClientId = "tpc_3QeXuvxQ2QYobjFQVq7NhA"
     ]
 };
 
@@ -514,7 +513,7 @@ CloudOAuthEnvironment = (dataSourcePath as text) as record =>
         matches = List.Select(CloudOAuthEnvironments, each Text.EndsWith(host, [HostSuffix])),
         environment = List.First(matches, null)
     in
-        if environment = null or environment[ClientId] = null then
+        if environment = null then
             error Error.Record("Expression.Error", Text.Format(Extension.LoadString("ErrorCloudOAuthHost"), {host}))
         else
             environment;
