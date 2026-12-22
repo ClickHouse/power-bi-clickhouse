@@ -6,6 +6,7 @@
 
 - Sign in with a ClickHouse Cloud account (OAuth 2.0 with PKCE), in Power BI Desktop and the Power BI Service.
   Requires ClickHouse ODBC driver 1.8.0 or later. <!-- TODO: placeholder until ClickHouse/clickhouse-odbc#756 is released -->
+  Accounts with SAML SSO are supported, with a limitation described in the [README](README.md#sign-in-with-a-clickhouse-cloud-account).
 
 ### Bug fixes
 
