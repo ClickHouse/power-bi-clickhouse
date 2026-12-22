@@ -53,7 +53,7 @@ For a ClickHouse Cloud service, you can sign in with your ClickHouse Cloud accou
 Your access is subject to your permissions on that service in ClickHouse Cloud. For an on-premises data gateway, install the same minimum driver version on the gateway machine.
 
 With SAML SSO, you enter your email address at sign-in, which leads you to the identity provider of your organization.
-This does not work if more than one ClickHouse Cloud organization uses your SSO domain: use a database user and password instead.
+This does not work if your email domain is verified in more than one ClickHouse Cloud organization, or if your organization asked ClickHouse support to turn off this redirect: use a database user and password instead.
 
 ## Power BI Service
 
