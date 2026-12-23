@@ -39,6 +39,22 @@ The connector is available in Microsoft recent distributions. If you can't updat
 1. Continue to step 2 in the previous section.
 
 
+## Sign in with a ClickHouse Cloud account
+
+For a ClickHouse Cloud service, you can sign in with your ClickHouse Cloud account instead of a database user and password:
+
+1. Install ClickHouse ODBC driver 1.8.0 or later.
+   Older drivers do not support this sign-in.
+1. Make sure that OAuth apps are enabled for your ClickHouse Cloud organization.
+   If they are not, contact ClickHouse support to enable them.
+1. Enter the host name of your service, for example `abc123.eu-west-1.aws.clickhouse.cloud`, and port 8443.
+1. Choose **ClickHouse Cloud** as the authentication method and sign in.
+
+Your access is subject to your permissions on that service in ClickHouse Cloud. For an on-premises data gateway, install the same minimum driver version on the gateway machine.
+
+With SAML SSO, you enter your email address at sign-in, which leads you to the identity provider of your organization.
+This does not work if your email domain is verified in more than one ClickHouse Cloud organization, or if your organization asked ClickHouse support to turn off this redirect: use a database user and password instead.
+
 ## Power BI Service
 
 For cloud usage, please refer to [Microsoft documentation](https://learn.microsoft.com/en-us/power-bi/connect-data/service-gateway-custom-connectors#enable-and-use-custom-connectors) for information on enabling custom data connectors in the cloud using on-premises data gateway.

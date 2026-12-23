@@ -286,12 +286,14 @@ let
         //
         // Handle credentials
         // Credentials are not persisted with the query and are set through a separate
-        // record field - CredentialConnectionString. The base Odbc.DataSource function
-        // will handle UsernamePassword authentication automatically, but it is explictly
-        // handled here as an example.
+        // record field - CredentialConnectionString.
         //
         Credential = Extension.CurrentCredential(),
         CredentialConnectionString =
+            // The driver exchanges the access token for a ClickHouse JWT and renews the JWT itself.
+            if Credential[AuthenticationKind]? = "OAuth" then
+                [OAuthAccessToken = Credential[access_token]]
+            else
                 [UID = Credential[Username], PWD = Credential[Password]],
           
         //
@@ -421,7 +423,8 @@ let
                 SqlCapabilities = SqlCapabilities,
                 SQLColumns = SQLColumns,
                 SQLGetInfo = SQLGetInfo,
-                SQLGetTypeInfo = SQLGetTypeInfo
+                SQLGetTypeInfo = SQLGetTypeInfo,
+                OnError = (errorRecord) => OnOdbcError(errorRecord, Credential[AuthenticationKind]?)
             ]
         ),
         // without this filter, the user will get all databases 
@@ -455,11 +458,170 @@ ClickHouse = [
     // Set supported types of authentication
     Authentication = [
         //Windows = [],
-        UsernamePassword = []
+        UsernamePassword = [],
+        // ClickHouse Cloud account: authorization code flow with PKCE, public client.
+        OAuth = [
+            StartLogin = CloudOAuthStartLogin,
+            FinishLogin = CloudOAuthFinishLogin,
+            Refresh = CloudOAuthRefresh,
+            Label = Extension.LoadString("CloudOAuthLabel")
+        ]
     ],
     SupportsEncryption = true,
     Label = Extension.LoadString("DataSourceLabel")
 ];
+
+//
+// ClickHouse Cloud sign-in
+//
+// Used by Power BI Desktop and the Power BI service; registered for the OAuth client.
+CloudOAuthRedirectUri = "https://oauth.powerbi.com/views/oauthredirect.html";
+// Required by the ClickHouse partner OAuth integration.
+CloudOAuthConnection = "ch-oauth";
+CloudOAuthScope = "offline_access access:services";
+
+// Identity provider of each ClickHouse Cloud environment, by host suffix (the same suffixes as the driver).
+CloudOAuthEnvironments = {
+    [
+        HostSuffix = ".clickhouse-dev.com",
+        AuthorizeUrl = "https://oauth.clickhouse-dev.com/authorize",
+        TokenUrl = "https://oauth.clickhouse-dev.com/oauth/token",
+        Issuer = "https://oauth.clickhouse-dev.com/",
+        ClientId = "tpc_sVScZbHFPvMg2M35DUK6tV"
+    ],
+    [
+        HostSuffix = ".clickhouse-staging.com",
+        AuthorizeUrl = "https://oauth.clickhouse-staging.com/authorize",
+        TokenUrl = "https://oauth.clickhouse-staging.com/oauth/token",
+        Issuer = "https://oauth.clickhouse-staging.com/",
+        ClientId = "tpc_28vSbdSRUA2rimymAja4g7"
+    ],
+    [
+        HostSuffix = ".clickhouse.cloud",
+        AuthorizeUrl = "https://oauth.clickhouse.cloud/authorize",
+        TokenUrl = "https://oauth.clickhouse.cloud/oauth/token",
+        Issuer = "https://oauth.clickhouse.cloud/",
+        ClientId = "tpc_3QeXuvxQ2QYobjFQVq7NhA"
+    ]
+};
+
+// The environment of the host, or an error if sign-in is not available for it.
+CloudOAuthEnvironment = (dataSourcePath as text) as record =>
+    let
+        // Fixed culture: a Turkish culture would lowercase "I" to a dotless "ı".
+        host = Text.Lower(ValidateHost(Json.Document(dataSourcePath)[server]), "en-US"),
+        matches = List.Select(CloudOAuthEnvironments, each Text.EndsWith(host, [HostSuffix])),
+        environment = List.First(matches, null)
+    in
+        if environment = null then
+            error Error.Record("Expression.Error", Text.Format(Extension.LoadString("ErrorCloudOAuthHost"), {host}))
+        else
+            environment;
+
+CloudOAuthStartLogin = (clientApplication, dataSourcePath, state, display) =>
+    let
+        environment = CloudOAuthEnvironment(dataSourcePath),
+        // PKCE (RFC 7636): 64 hex characters, 244 random bits.
+        codeVerifier = Text.Remove(Text.NewGuid() & Text.NewGuid(), "-"),
+        codeChallenge = Base64UrlEncode(Crypto.CreateHash(CryptoAlgorithm.SHA256, Text.ToBinary(codeVerifier, TextEncoding.Ascii))),
+        query = [
+            connection = CloudOAuthConnection,
+            response_type = "code",
+            client_id = environment[ClientId],
+            redirect_uri = CloudOAuthRedirectUri,
+            scope = CloudOAuthScope,
+            state = state,
+            code_challenge = codeChallenge,
+            code_challenge_method = "S256",
+            // No logout for third-party clients: always ask, so the user can choose another account.
+            prompt = "login"
+        ]
+    in
+        [
+            LoginUri = environment[AuthorizeUrl] & "?" & Uri.BuildQueryString(query),
+            CallbackUri = CloudOAuthRedirectUri,
+            WindowHeight = 800,
+            WindowWidth = 600,
+            Context = codeVerifier
+        ];
+
+CloudOAuthFinishLogin = (clientApplication, dataSourcePath, context, callbackUri, state) =>
+    let
+        environment = CloudOAuthEnvironment(dataSourcePath),
+        parts = Uri.Parts(callbackUri)[Query]
+    in
+        // Mix-up defense (RFC 9207).
+        if parts[iss]? <> null and parts[iss] <> environment[Issuer] then
+            error Error.Record("Expression.Error", Extension.LoadString("ErrorCloudOAuthIssuer"))
+        else if parts[error]? <> null then
+            error Error.Record(parts[error], parts[error_description]?)
+        else if parts[state]? <> state then
+            error Error.Record("Expression.Error", Extension.LoadString("ErrorCloudOAuthState"))
+        else
+            CloudOAuthTokenRequest(
+                dataSourcePath,
+                [
+                    grant_type = "authorization_code",
+                    code = parts[code],
+                    redirect_uri = CloudOAuthRedirectUri,
+                    code_verifier = context
+                ],
+                false
+            );
+
+CloudOAuthRefresh = (dataSourcePath, refreshToken) =>
+    let
+        response = CloudOAuthTokenRequest(dataSourcePath, [grant_type = "refresh_token", refresh_token = refreshToken], true)
+    in
+        // Without refresh token rotation, the response has no refresh token: keep the current one.
+        if response[refresh_token]? = null then
+            response & [refresh_token = refreshToken]
+        else
+            response;
+
+// Posts a request to the token endpoint and returns the token response. A rejected refresh token raises a credential
+// error, so that Power BI asks the user to sign in again (Power BI Desktop crashes on one in FinishLogin).
+CloudOAuthTokenRequest = (dataSourcePath as text, body as record, isRefresh as logical) as record =>
+    let
+        environment = CloudOAuthEnvironment(dataSourcePath),
+        // Read once: each read of the lazy response can send the request again, and a code or refresh token
+        // can be used only once. So no Value.Metadata either.
+        response = Binary.Buffer(Web.Contents(
+            environment[TokenUrl],
+            [
+                Content = Text.ToBinary(Uri.BuildQueryString(body & [client_id = environment[ClientId]])),
+                Headers = [
+                    #"Content-Type" = "application/x-www-form-urlencoded",
+                    Accept = "application/json"
+                ],
+                // By default, 401 and 403 raise a credential error, and 408, 429, 503, 504 and 509 are retried,
+                // which would send the code or refresh token again.
+                ManualStatusHandling = {400, 401, 403, 408, 429, 503, 504, 509}
+            ]
+        )),
+        parsed = try Json.Document(response) otherwise null,
+        json = if parsed is record then parsed else [],
+        // Only a known error code goes into the message, never other response text: an endpoint could copy the
+        // credentials of the request into it, and the message ends up in the Power BI service, logs and traces.
+        errorCode = if List.Contains(CloudOAuthErrorCodes, json[error]?) then json[error] else null
+    in
+        if json[access_token]? <> null then
+            json
+        else if isRefresh and errorCode = "invalid_grant" then
+            error Extension.CredentialError(Credential.AccessDenied, Extension.LoadString("ErrorCloudOAuthExpired"))
+        else if errorCode <> null then
+            error Error.Record("Expression.Error", Text.Format(Extension.LoadString("ErrorCloudOAuthToken"), {errorCode}))
+        else
+            error Error.Record("Expression.Error", Extension.LoadString("ErrorCloudOAuthFailed"));
+
+// The error codes of a token endpoint (RFC 6749, section 5.2).
+CloudOAuthErrorCodes = {
+    "invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope"
+};
+
+// Base64url without padding (RFC 4648, section 5).
+Base64UrlEncode = (value as binary) as text =>
+    Text.Replace(Text.Replace(Text.TrimEnd(Binary.ToText(value, BinaryEncoding.Base64), "="), "+", "-"), "/", "_");
 
 // Returns the trimmed host, or an error if it is empty or contains a URL delimiter. The driver puts the host into the
 // URL as is, so "abc123.clickhouse.cloud@attacker.example" would send the credentials to attacker.example.
@@ -471,6 +633,30 @@ ValidateHost = (host as text) as text =>
             error Error.Record("Expression.Error", Text.Format(Extension.LoadString("ErrorInvalidHost"), {host}))
         else
             trimmed;
+
+OAuthMinimumDriverVersion = "1.8.0";
+
+// The driver reports rejected credentials as SQLSTATE 28000. Power Query always turns 28000 into a credential error
+// (any other error is replaced by a generic one), so OnOdbcError can only choose the message.
+// A driver without OAuth support ignores OAuthAccessToken and signs in as "default" without a password, which the
+// server rejects with REQUIRED_PASSWORD. A driver with OAuth support never sends a password with OAuth.
+OnOdbcError = (errorRecord as record, authenticationKind as nullable text) =>
+    let
+        sqlState = try errorRecord[Detail][OdbcErrors]{0}[SQLState] otherwise null
+    in
+        if sqlState = "28000" and authenticationKind = "OAuth" and Text.Contains(errorRecord[Message] ?? "", "REQUIRED_PASSWORD") then
+            error Extension.CredentialError(
+                Credential.AccessDenied,
+                Text.Format(Extension.LoadString("ErrorDriverWithoutOAuth"), {OAuthMinimumDriverVersion})
+            )
+        // The driver message has only the status: OAuth apps are off for the organization, or the user has no access.
+        else if sqlState = "28000" and Text.Contains(errorRecord[Message] ?? "", "token exchange endpoint")
+            and Text.Contains(errorRecord[Message] ?? "", "HTTP status code 403") then
+            error Extension.CredentialError(Credential.AccessDenied, Extension.LoadString("ErrorCloudOAuthForbidden"))
+        else if sqlState = "28000" then
+            error Extension.CredentialError(Credential.AccessDenied, errorRecord[Message])
+        else
+            error errorRecord;
 
 // Data Source UI publishing description
 ClickHouse.Publish = [
