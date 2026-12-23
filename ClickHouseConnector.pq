@@ -634,7 +634,6 @@ ValidateHost = (host as text) as text =>
         else
             trimmed;
 
-// TODO: placeholder for the first driver release with OAuthAccessToken (ClickHouse/clickhouse-odbc#756).
 OAuthMinimumDriverVersion = "1.8.0";
 
 // The driver reports rejected credentials as SQLSTATE 28000. Power Query always turns 28000 into a credential error

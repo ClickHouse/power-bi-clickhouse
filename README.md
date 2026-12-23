@@ -43,7 +43,7 @@ The connector is available in Microsoft recent distributions. If you can't updat
 
 For a ClickHouse Cloud service, you can sign in with your ClickHouse Cloud account instead of a database user and password:
 
-1. Install ClickHouse ODBC driver 1.8.0 or later. <!-- TODO: placeholder until ClickHouse/clickhouse-odbc#756 is released -->
+1. Install ClickHouse ODBC driver 1.8.0 or later.
    Older drivers do not support this sign-in.
 1. Make sure that OAuth apps are enabled for your ClickHouse Cloud organization.
    If they are not, contact ClickHouse support to enable them.
