@@ -468,7 +468,7 @@ ValidateHost = (host as text) as text =>
         trimmed = Text.TrimEnd(Text.Trim(host), "/")
     in
         if trimmed = "" or Text.PositionOfAny(trimmed, {"@", "/", "?", "#", "\"}) >= 0 then
-            error Error.Record("Expression.Error", Text.Format(Extension.LoadString("ErrorInvalidHost"), {host}))
+            error Error.Record("Expression.Error", Extension.LoadString("ErrorInvalidHost"))
         else
             trimmed;
 
